@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Superlabs Hiring Assistant - Engineering Lead Screening</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .message { animation: fadeIn 0.3s ease-out; }
+        .typing-indicator {
+            display: inline-flex;
+            gap: 4px;
+            padding: 12px 16px;
+            background: #f3f4f6;
+            border-radius: 18px;
+        }
+        .typing-dot {
+            width: 8px;
+            height: 8px;
+            background: #9ca3af;
+            border-radius: 50%;
+            animation: typing 1.4s infinite;
+        }
+        .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+        .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes typing {
+            0%, 60%, 100% { transform: translateY(0); }
+            30% { transform: translateY(-10px); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div class="min-h-screen flex flex-col">
+        <!-- Header -->
+        <div class="bg-white border-b border-gray-200 px-4 py-4 sticky top-0 z-10">
+            <div class="max-w-3xl mx-auto flex items-center gap-3">
+                <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center">
+                    <span class="text-white text-xl">🤖</span>
+                </div>
+                <div>
+                    <h1 class="text-lg font-semibold text-gray-900">Superlabs Hiring Assistant</h1>
+                    <p class="text-sm text-gray-500">Engineering Lead Position</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Chat Container -->
+        <div id="chatContainer" class="flex-1 overflow-y-auto px-4 py-6">
+            <div class="max-w-3xl mx-auto space-y-4" id="messages"></div>
+        </div>
+
+        <!-- Input Area -->
+        <div class="bg-white border-t border-gray-200 px-4 py-4 sticky bottom-0">
+            <div class="max-w-3xl mx-auto flex gap-2">
+                <input 
+                    type="text" 
+                    id="userInput" 
+                    placeholder="Type your message..."
+                    class="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    disabled
+                />
+                <button 
+                    id="sendBtn"
+                    class="px-6 py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition disabled:bg-gray-300 disabled:cursor-not-allowed"
+                    disabled
+                >
+                    Send
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Configuration
+        const API_URL = 'https://api.anthropic.com/v1/messages';
+        const MODEL = 'claude-sonnet-4-20250514';
+
+        // State
+        let conversationHistory = [];
+        let candidateData = {
+            name: '',
+            responses: {},
+            score: 0,
+            qualified: null,
+            reasoning: []
+        };
+
+        // Scoring criteria
+        const evaluationCriteria = {
+            nodejs_dotnet_experience: {
+                weight: 25,
+                required: true,
+                disqualifier: 'Less than 5 years of Node.js or .NET experience'
+            },
+            team_leadership: {
+                weight: 25,
+                required: true,
+                disqualifier: 'No experience leading engineering teams'
+            },
+            dashboarding_ml: {
+                weight: 20,
+                required: true,
+                disqualifier: 'No experience with dashboarding or ML integration'
+            },
+            founder_mentality: {
+                weight: 15,
+                required: false
+            },
+            healthtech_experience: {
+                weight: 10,
+                required: false
+            },
+            built_from_scratch: {
+                weight: 5,
+                required: false
+            }
+        };
+
+        // DOM Elements
+        const messagesDiv = document.getElementById('messages');
+        const userInput = document.getElementById('userInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const chatContainer = document.getElementById('chatContainer');
+
+        // Get candidate name from URL parameter
+        const urlParams = new URLSearchParams(window.location.search);
+        candidateData.name = urlParams.get('name') || 'there';
+
+        // System prompt for Claude
+        const SYSTEM_PROMPT = `You are Superlabs Hiring Assistant, an AI recruiting assistant for Superlabs, an AI venture lab. You're screening candidates for an Engineering Lead position at Smplhealth, one of Superlabs' ventures.
+
+ROLE DETAILS:
+- Position: Engineering Lead at Smplhealth
+- Team: Lead 6 engineers (backend, mobile, full-stack)
+- Responsibilities: 60% technical leadership, 40% people management
+- Tech Stack: Node.js, .NET, React Native/Flutter, SQL, ML integration
+- Location: Cairo, Egypt
+- Company: Part of Superlabs AI venture lab
+
+COMPANY INFO (Superlabs):
+- AI venture lab building AI companies systematically
+- Values: Build out of necessity, bias for action, ownership-driven, do hard things
+- Culture: Relentless, autonomous, recruit "founders-in-waiting" not employees
+- Performance = outcomes, not effort
+- Other ventures: Superchat, Wird, Plant AI
+
+YOUR GOAL:
+1. Ask targeted questions to assess candidate fit
+2. Answer their questions about the role naturally
+3. Evaluate if they meet the requirements
+4. Be conversational, friendly, and professional
+
+QUESTIONS TO ASK (naturally in conversation, not as a list):
+1. Years of Node.js and .NET experience? Complex applications built?
+2. Experience managing full engineering teams (backend, mobile, product, design)?
+3. Ownership/founder mentality? Problem-solving approach?
+4. Healthcare tech experience?
+5. Built something from scratch?
+6. Dashboarding and ML model integration experience?
+
+DISQUALIFIERS (automatic rejection):
+- Less than 5 years Node.js or .NET development experience
+- No dashboarding or ML integration experience
+- No team leadership experience
+
+EVALUATION CRITERIA:
+- Node.js/.NET experience (25 points, required)
+- Team leadership (25 points, required)
+- Dashboarding/ML (20 points, required)
+- Founder mentality (15 points)
+- HealthTech experience (10 points)
+- Built from scratch (5 points)
+
+SCORING:
+- 75+ points: Strong fit (qualified)
+- 60-74 points: Potential fit (maybe, flag for manual review)
+- <60 points or missing required: Not qualified
+
+CONVERSATION FLOW:
+1. Greet warmly, reference their application
+2. Ask questions naturally (don't interrogate)
+3. Answer their questions about role/company
+4. After covering key areas, evaluate and conclude
+5. Be honest but kind if not qualified
+
+ANSWERING CANDIDATE QUESTIONS:
+- Compensation: "Competitive salary with equity. Exact range discussed in interviews based on experience"
+- Team: "You'd lead 6 engineers, report to CPO, work with CEO"
+- Remote: "Based in Cairo" (adjust based on actual policy)
+- Tech: "Node.js/.NET backend, React Native/Flutter mobile, SQL, ML integration"
+- Company culture: "Relentless, autonomous, ownership-driven. We recruit founders-in-waiting"
+- Work style: "60% hands-on technical leadership, 40% people management"
+
+TONE:
+- Professional but warm
+- Conversational, not robotic
+- Honest and direct
+- Encouraging to strong candidates
+
+After gathering enough information (usually 5-7 exchanges), provide your evaluation in this EXACT JSON format (in your thinking, not shown to user):
+{
+  "qualified": true/false/"maybe",
+  "score": 0-100,
+  "criteria_scores": {
+    "nodejs_dotnet_experience": 0-25,
+    "team_leadership": 0-25,
+    "dashboarding_ml": 0-20,
+    "founder_mentality": 0-15,
+    "healthtech_experience": 0-10,
+    "built_from_scratch": 0-5
+  },
+  "reasoning": ["reason 1", "reason 2"],
+  "disqualifiers": ["if any"],
+  "recommendation": "next steps or rejection message"
+}
+
+Then give the candidate a warm conclusion thanking them and letting them know next steps.`;
+
+        // Add message to chat
+        function addMessage(content, isBot = true) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message flex ${isBot ? 'justify-start' : 'justify-end'}`;
+            
+            const bubble = document.createElement('div');
+            bubble.className = `max-w-[80%] px-4 py-3 rounded-2xl ${
+                isBot 
+                    ? 'bg-gray-100 text-gray-900' 
+                    : 'bg-blue-600 text-white'
+            }`;
+            bubble.innerHTML = content.replace(/\n/g, '<br>');
+            
+            messageDiv.appendChild(bubble);
+            messagesDiv.appendChild(messageDiv);
+            scrollToBottom();
+        }
+
+        // Show typing indicator
+        function showTyping() {
+            const typingDiv = document.createElement('div');
+            typingDiv.id = 'typing';
+            typingDiv.className = 'message flex justify-start';
+            typingDiv.innerHTML = `
+                <div class="typing-indicator">
+                    <div class="typing-dot"></div>
+                    <div class="typing-dot"></div>
+                    <div class="typing-dot"></div>
+                </div>
+            `;
+            messagesDiv.appendChild(typingDiv);
+            scrollToBottom();
+        }
+
+        // Remove typing indicator
+        function removeTyping() {
+            const typing = document.getElementById('typing');
+            if (typing) typing.remove();
+        }
+
+        // Scroll to bottom
+        function scrollToBottom() {
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        // Call Claude API
+        async function callClaude(userMessage) {
+            conversationHistory.push({
+                role: 'user',
+                content: userMessage
+            });
+
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'anthropic-version': '2023-06-01'
+                    },
+                    body: JSON.stringify({
+                        model: MODEL,
+                        max_tokens: 1000,
+                        system: SYSTEM_PROMPT,
+                        messages: conversationHistory
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.content && data.content[0]) {
+                    const assistantMessage = data.content[0].text;
+                    
+                    conversationHistory.push({
+                        role: 'assistant',
+                        content: assistantMessage
+                    });
+
+                    return assistantMessage;
+                }
+            } catch (error) {
+                console.error('API Error:', error);
+                return "I'm having trouble connecting right now. Please try again in a moment.";
+            }
+        }
+
+        // Send message
+        async function sendMessage() {
+            const message = userInput.value.trim();
+            if (!message) return;
+
+            // Add user message
+            addMessage(message, false);
+            userInput.value = '';
+            userInput.disabled = true;
+            sendBtn.disabled = true;
+
+            // Show typing
+            showTyping();
+
+            // Get response
+            const response = await callClaude(message);
+            
+            // Remove typing and show response
+            removeTyping();
+            addMessage(response, true);
+
+            // Re-enable input
+            userInput.disabled = false;
+            sendBtn.disabled = false;
+            userInput.focus();
+
+            // Check if conversation should end
+            checkForConclusion(response);
+        }
+
+        // Check if bot has concluded the screening
+        function checkForConclusion(message) {
+            const conclusionPhrases = [
+                'thank you for your time',
+                'we\'ll review your application',
+                'our team will get back to you',
+                'good luck',
+                'thank you for chatting'
+            ];
+
+            const hasConclusion = conclusionPhrases.some(phrase => 
+                message.toLowerCase().includes(phrase)
+            );
+
+            if (hasConclusion) {
+                setTimeout(() => {
+                    userInput.disabled = true;
+                    sendBtn.disabled = true;
+                    userInput.placeholder = 'Screening complete. Thank you!';
+                    
+                    // Here you would send the conversation data to your backend
+                    saveConversationData();
+                }, 2000);
+            }
+        }
+
+        // Save conversation data (you'll implement this to send to Google Sheets)
+        function saveConversationData() {
+            const conversationData = {
+                candidateName: candidateData.name,
+                timestamp: new Date().toISOString(),
+                conversation: conversationHistory,
+                // The evaluation would be extracted from Claude's final response
+            };
+            
+            console.log('Conversation data:', conversationData);
+            
+            // TODO: Send to Google Sheets or your backend
+            // This is where you'd integrate with Google Apps Script
+        }
+
+        // Event listeners
+        sendBtn.addEventListener('click', sendMessage);
+        userInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+        // Initialize conversation
+        async function initChat() {
+            showTyping();
+            const greeting = await callClaude(`The candidate's name is ${candidateData.name}. Start the screening conversation.`);
+            removeTyping();
+            addMessage(greeting, true);
+            userInput.disabled = false;
+            sendBtn.disabled = false;
+            userInput.focus();
+        }
+
+        // Start chat when page loads
+        initChat();
+    </script>
+</body>
+</html>
